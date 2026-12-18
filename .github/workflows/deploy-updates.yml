@@ -1,0 +1,61 @@
+name: Publish Windows Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate release notes
+        run: |
+          if (-not (Test-Path "release-notes.md")) { throw "release-notes.md is required for an update release." }
+          $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          $notes = Get-Content "release-notes.md" -Raw
+          if ($notes -notmatch "(?mi)^# Release v$([regex]::Escape($version))\s*$") {
+            throw "release-notes.md must include notes for package version $version."
+          }
+          $highlights = $notes -split "\r?\n" | Where-Object { $_.Trim() -and $_ -notmatch "^# Release v" }
+          if (-not $highlights) { throw "Add at least one release highlight to release-notes.md." }
+
+      - name: Build app
+        run: npm run build
+
+      - name: Build installer
+        run: npm run package:win
+
+      - name: Publish GitHub release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          $repo = "abdallahqatorient-pixel/Northstar"
+          $assets = @(
+            "release\Northstar-Quality-Operations-Setup-$version.exe",
+            "release\Northstar-Quality-Operations-Setup-$version.exe.blockmap",
+            "release\latest.yml"
+          )
+          gh release view $tag --repo $repo 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $publishArgs = @("release", "upload", $tag, "--repo", $repo, "--clobber") + $assets
+          } else {
+            $publishArgs = @("release", "create", $tag, "--repo", $repo, "--target", "main", "--title", "Northstar $tag", "--notes-file", "release-notes.md") + $assets
+          }
+          gh @publishArgs
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release publishing failed." }

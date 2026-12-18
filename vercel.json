@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/**/*.js",
+      "use": "@vercel/node"
+    },
+    {
+      "src": "updates/**",
+      "use": "@vercel/static"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/updates/(.*)",
+      "dest": "/updates/$1",
+      "headers": {
+        "Cache-Control": "public, max-age=3600, must-revalidate"
+      }
+    }
+  ]
+}

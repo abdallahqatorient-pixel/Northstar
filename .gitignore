@@ -1,0 +1,12 @@
+node_modules/
+dist/
+release/
+.env*
+!.env.example
+*.log
+updates/*.exe
+updates/latest.yml
+.vercel
+.devin/config.local.json
+updates/builder-debug.yml
+!.env.example
