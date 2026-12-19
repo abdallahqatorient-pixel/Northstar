@@ -17054,7 +17054,10 @@ ipcMain.handle("training:save-call-evaluation", async (event, input = {}) => {
     const form = await database.collection("qualityForms").findOne({
       _id: new ObjectId(formId),
       isActive: { $ne: false },
-      teamIds: team._id,
+      $or: [
+        { teamIds: team._id },
+        { teamIds: String(team._id) },
+      ],
     });
     if (!form) {
       throw new QualityFormValidationError("No active evaluation form is assigned to this trainee's team.");
