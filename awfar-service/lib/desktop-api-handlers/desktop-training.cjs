@@ -455,17 +455,26 @@ async function saveCallEvaluation(database, access, input) {
   const team = await database.collection("teams").findOne({ _id: trainee.teamId });
   if (!team) return { ok: false, message: "The trainee's team could not be found." };
   const formId = String(input.formId || "");
-  if (!ObjectId.isValid(formId)) {
-    throw new TrainingValidationError("The evaluation form could not be found. Refresh and try again.");
+  let form;
+  if (ObjectId.isValid(formId)) {
+    form = await database.collection("qualityForms").findOne({
+      _id: new ObjectId(formId),
+      isActive: { $ne: false },
+      $or: [
+        { teamIds: team._id },
+        { teamIds: String(team._id) },
+      ],
+    });
   }
-  const form = await database.collection("qualityForms").findOne({
-    _id: new ObjectId(formId),
-    isActive: { $ne: false },
-    $or: [
-      { teamIds: team._id },
-      { teamIds: String(team._id) },
-    ],
-  });
+  if (!form) {
+    form = await database.collection("qualityForms").findOne({
+      isActive: { $ne: false },
+      $or: [
+        { teamIds: team._id },
+        { teamIds: String(team._id) },
+      ],
+    });
+  }
   if (!form) throw new TrainingValidationError("No active evaluation form is assigned to this trainee's team.");
   const evaluationInput = input.evaluation || {};
   const feedback = String(evaluationInput.feedback || "").trim();

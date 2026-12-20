@@ -20,6 +20,7 @@ import {
   AlertCircle,
   ShieldCheck,
   ClipboardList,
+  LoaderCircle,
 } from "lucide-react";
 import { EvaluationRunner, calculateFormScore } from "./QualityEvaluationWorkflows.jsx";
 import CallSelectionPage from "./CallSelectionPage.jsx";
@@ -981,14 +982,38 @@ function TrainingEvaluationModal({ trainee, teamId, forms, selectedCall, audioUr
   const [activeForm, setActiveForm] = useState(null);
   const [error, setError] = useState("");
   const [emailStatus, setEmailStatus] = useState(null);
+  const [loadingForm, setLoadingForm] = useState(true);
 
-  const form = activeForm && activeForm.teamIds?.includes(teamId)
+  const form = activeForm && activeForm.teamIds?.some((id) => String(id) === String(teamId))
     ? activeForm
-    : (forms.find((item) => item.teamIds?.includes(teamId)) || null);
+    : (forms.find((item) => item.teamIds?.some((id) => String(id) === String(teamId))) || null);
 
   useEffect(() => {
     if (form) setActiveForm(form);
   }, [form]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function refreshForm() {
+      setLoadingForm(true);
+      try {
+        const result = await window.qaDesk?.qualityEvaluation?.formList?.();
+        if (cancelled || !result?.ok) return;
+        const teamIdText = String(teamId || "");
+        const refreshedForm = (result.forms || []).find((item) =>
+          item.teamIds?.some((id) => String(id) === teamIdText));
+        if (refreshedForm) setActiveForm(refreshedForm);
+      } catch (refreshError) {
+        console.error("Could not refresh the trainee evaluation form:", refreshError);
+      } finally {
+        if (!cancelled) setLoadingForm(false);
+      }
+    }
+    void refreshForm();
+    return () => {
+      cancelled = true;
+    };
+  }, [teamId]);
 
   async function handleCallEvaluation(callData) {
     setLoading(true);
@@ -1026,6 +1051,17 @@ function TrainingEvaluationModal({ trainee, teamId, forms, selectedCall, audioUr
   }
 
   if (!form) {
+    if (loadingForm) {
+      return (
+        <div className="evaluation-page-wrapper">
+          <div className="empty-state">
+            <LoaderCircle size={32} className="hesm-spinner" />
+            <h3>Loading Evaluation Form</h3>
+            <p>Checking the evaluation form assigned to this trainee's team.</p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="evaluation-page-wrapper">
         <div className="page-header">

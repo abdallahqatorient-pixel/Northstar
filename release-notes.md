@@ -1,3 +1,3 @@
-# Release v6.4.11
+# Release v6.4.12
 
-- Fixed Training evaluations to use the form assigned to the trainee's team.
+- Fixed Training evaluations to load and resolve the active form assigned to the trainee's team.
