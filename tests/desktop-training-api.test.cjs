@@ -98,6 +98,72 @@ test("training call evaluations validate answers and calculate the saved score",
   );
 });
 
+test("training call evaluations accept active forms whose team IDs are stored as strings", async () => {
+  const teamId = new ObjectId();
+  const traineeId = new ObjectId();
+  const formId = new ObjectId();
+  const storedForm = {
+    _id: formId,
+    isActive: true,
+    teamIds: [String(teamId)],
+    name: "Team evaluation",
+    questions: [],
+  };
+  const database = {
+    collection(name) {
+      if (name === "teams") {
+        return {
+          find: () => ({
+            sort() {
+              return this;
+            },
+            toArray: async () => [{ _id: teamId, teamName: "Owned team" }],
+          }),
+          findOne: async () => ({ _id: teamId, teamName: "Owned team" }),
+        };
+      }
+      if (name === "trainees") {
+        return { findOne: async () => ({
+          _id: traineeId,
+          employeeId: new ObjectId(),
+          teamId,
+          status: "in_progress",
+          callsEvaluated: 0,
+          evaluations: [],
+        }) };
+      }
+      if (name === "employees") return { findOne: async () => ({ _id: new ObjectId() }) };
+      if (name === "qualityForms") {
+        return {
+          findOne: async (filter) => {
+            const teamMatches = filter.$or?.some((condition) =>
+              storedForm.teamIds.includes(String(condition.teamIds)));
+            return teamMatches
+              && storedForm._id.equals(filter._id)
+              && storedForm.isActive
+              ? storedForm
+              : null;
+          },
+        };
+      }
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+  };
+  const authorization = {
+    user: { _id: new ObjectId(), role: "Quality" },
+    permissions: { pages: ["Training"], canEvaluate: true },
+  };
+
+  await assert.rejects(
+    handleTrainingAction(database, authorization, "training:save-call-evaluation", {
+      traineeId: String(traineeId),
+      formId: String(formId),
+      evaluation: { callIndex: 1 },
+    }),
+    /Enter the call feedback/,
+  );
+});
+
 test("training call evaluations require calls to be saved in order", async () => {
   const teamId = new ObjectId();
   const traineeId = new ObjectId();

@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ObjectId } = require("mongodb");
 const desktopHesm = require("../awfar-service/lib/desktop-api-handlers/desktop-hesm.cjs");
+const settlementFiles = require("../awfar-service/api/settlement-files.js");
 
 const {
   getHesmAccess,
@@ -276,6 +277,50 @@ test("archive reads reject Team Leaders and allow Quality for participant or req
     input,
   );
   assert.deepEqual(requiredApproverQuality, { ok: true, archive });
+});
+
+test("Quality owners in a shared settlement can access both participants' archives", async () => {
+  const teamA = new ObjectId();
+  const teamB = new ObjectId();
+  const qualityA = String(new ObjectId());
+  const qualityB = String(new ObjectId());
+  const employeeA = String(new ObjectId());
+  const employeeB = String(new ObjectId());
+  const settlement = {
+    status: "Open",
+    teamIds: [String(teamA), String(teamB)],
+    participants: [{ id: employeeA }, { id: employeeB }],
+  };
+  const db = {
+    collection(name) {
+      if (name === "teams") {
+        return {
+          find: (query) => ({
+            toArray: async () => [{
+              _id: query.qualityOwnerId === qualityA ? teamA : teamB,
+            }],
+          }),
+        };
+      }
+      if (name === "hesmSettlements") {
+        return {
+          findOne: async (query) => {
+            const hasSharedTeam = query.teamIds?.$in?.some((id) => settlement.teamIds.includes(id));
+            const hasParticipant = settlement.participants.some((participant) =>
+              participant.id === query["participants.id"]);
+            return hasSharedTeam && hasParticipant ? { _id: new ObjectId() } : null;
+          },
+        };
+      }
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+  };
+
+  assert.equal(await settlementFiles.helpers.qualityCanAccessSettlementArchive(db, qualityA, employeeA), true);
+  assert.equal(await settlementFiles.helpers.qualityCanAccessSettlementArchive(db, qualityA, employeeB), true);
+  assert.equal(await settlementFiles.helpers.qualityCanAccessSettlementArchive(db, qualityB, employeeA), true);
+  assert.equal(await settlementFiles.helpers.qualityCanAccessSettlementArchive(db, qualityB, employeeB), true);
+  assert.equal(await settlementFiles.helpers.qualityCanAccessSettlementArchive(db, qualityA, String(new ObjectId())), false);
 });
 
 test("the API rejects non-POST requests", async () => {

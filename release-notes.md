@@ -1,3 +1,3 @@
-# Release v6.4.10
+# Release v6.4.11
 
-6.4.10
+- Fixed Training evaluations to use the form assigned to the trainee's team.

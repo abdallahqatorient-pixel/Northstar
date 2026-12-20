@@ -156,7 +156,7 @@ export default function TrainingPage({ canManageEmployees = false, canEvaluate =
 
   function getFormForTeam(teamId) {
     if (!forms.length) return null;
-    return forms.find((form) => form.teamIds?.includes(teamId)) || forms[0];
+    return forms.find((form) => form.teamIds?.includes(teamId)) || null;
   }
 
   async function saveCallEvaluation(traineeId, evaluation, formId) {
@@ -982,7 +982,9 @@ function TrainingEvaluationModal({ trainee, teamId, forms, selectedCall, audioUr
   const [error, setError] = useState("");
   const [emailStatus, setEmailStatus] = useState(null);
 
-  const form = activeForm || (forms.length > 0 ? forms.find((f) => f.teamIds?.includes(teamId)) || forms[0] : null);
+  const form = activeForm && activeForm.teamIds?.includes(teamId)
+    ? activeForm
+    : (forms.find((item) => item.teamIds?.includes(teamId)) || null);
 
   useEffect(() => {
     if (form) setActiveForm(form);
