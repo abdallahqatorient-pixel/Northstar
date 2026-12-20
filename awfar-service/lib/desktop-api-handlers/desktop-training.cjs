@@ -20,6 +20,13 @@ function canAccessTrainingTeam(access, teamId) {
   return access.unrestricted || access.teamIds.includes(String(teamId || ""));
 }
 
+function idQuery(value) {
+  const text = String(value || "");
+  const refs = [text];
+  if (ObjectId.isValid(text)) refs.push(new ObjectId(text));
+  return { $in: refs };
+}
+
 async function getTrainingAccess(database, authorization, requiredPermission = "") {
   const actor = authorization.user;
   const permissions = authorization.permissions;
@@ -450,9 +457,9 @@ async function saveCallEvaluation(database, access, input) {
     throw new TrainingValidationError("Training progress is out of sync. Refresh the trainee list and try again.");
   }
 
-  const employee = await database.collection("employees").findOne({ _id: trainee.employeeId });
+  const employee = await database.collection("employees").findOne({ _id: idQuery(trainee.employeeId) });
   if (!employee) return { ok: false, message: "Employee not found." };
-  const team = await database.collection("teams").findOne({ _id: trainee.teamId });
+  const team = await database.collection("teams").findOne({ _id: idQuery(trainee.teamId) });
   if (!team) return { ok: false, message: "The trainee's team could not be found." };
   const formId = String(input.formId || "");
   let form;

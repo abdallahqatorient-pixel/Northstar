@@ -125,8 +125,8 @@ test("training call evaluations accept active forms whose team IDs are stored as
       if (name === "trainees") {
         return { findOne: async () => ({
           _id: traineeId,
-          employeeId: new ObjectId(),
-          teamId,
+          employeeId: String(new ObjectId()),
+          teamId: String(teamId),
           status: "in_progress",
           callsEvaluated: 0,
           evaluations: [],

@@ -16835,6 +16835,13 @@ function canAccessTrainingTeam(access, teamId) {
   return access.unrestricted || access.teamIds.includes(String(teamId || ""));
 }
 
+function trainingIdQuery(value) {
+  const text = String(value || "");
+  const refs = [text];
+  if (ObjectId.isValid(text)) refs.push(new ObjectId(text));
+  return { $in: refs };
+}
+
 ipcMain.handle("training:list-trainees", async (event) => {
   const central = await postCentralDesktopAction(event, CENTRAL_TRAINING_API_URL, "training:list-trainees", {}, "Trainees could not be loaded from the central service.");
   if (central.handled) return central.result;
@@ -17042,9 +17049,9 @@ ipcMain.handle("training:save-call-evaluation", async (event, input = {}) => {
       throw new QualityFormValidationError("Training progress is out of sync. Refresh the trainee list and try again.");
     }
 
-    const employee = await database.collection("employees").findOne({ _id: trainee.employeeId });
+    const employee = await database.collection("employees").findOne({ _id: trainingIdQuery(trainee.employeeId) });
     if (!employee) return { ok: false, message: "Employee not found." };
-    const team = await database.collection("teams").findOne({ _id: trainee.teamId });
+    const team = await database.collection("teams").findOne({ _id: trainingIdQuery(trainee.teamId) });
     if (!team) return { ok: false, message: "The trainee's team could not be found." };
 
     const formId = String(input.formId || "");
