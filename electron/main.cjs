@@ -8819,7 +8819,7 @@ async function downloadHesmArchiveToPath(event, employeeId, filePath, centralArc
         action: "download",
         userId: session.userId,
         sessionId: session.sessionId,
-        employeeId: String(employee._id),
+        employeeId: String(employeeId),
         fileId: String(archive.fileId),
       }),
       signal: AbortSignal.timeout(15 * 60_000),
