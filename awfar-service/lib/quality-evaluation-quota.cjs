@@ -44,7 +44,14 @@ function summarizeQualityEvaluationQuota(schedule, completedCount) {
   };
 }
 
-function getQualityEvaluationMonthlyTotals(employees, teams, evaluations) {
+function getAdjustedQualityEvaluationTarget(baseTarget, absenceDays) {
+  const base = Math.max(0, Math.ceil(Number(baseTarget) || 0));
+  const days = Math.max(0, Math.min(31, Math.floor(Number(absenceDays) || 0)));
+  const reduction = Math.floor((base * days) / 30);
+  return Math.max(0, base - reduction);
+}
+
+function getQualityEvaluationMonthlyTotals(employees, teams, evaluations, month = "") {
   const teamsById = new Map(teams.map((team) => [String(team._id), team]));
   const evaluationsByEmployee = new Map(
     evaluations.map((evaluation) => [String(evaluation.employeeId), Number(evaluation.evaluatedCalls) || 0]),
@@ -54,7 +61,10 @@ function getQualityEvaluationMonthlyTotals(employees, teams, evaluations) {
     if (!team) return totals;
     const level = String(employee.employeeType || "Agent").toLowerCase() === "senior" ? "senior" : "agent";
     const metric = team.kpis?.[level]?.evaluatedCalls;
-    const target = metric?.enabled !== false ? Number(metric?.target) || 0 : 0;
+    const baseTarget = metric?.enabled !== false ? Number(metric?.target) || 0 : 0;
+    const monthlyTargets = month ? employee.performanceTargetsByMonth?.[month] : null;
+    const targets = monthlyTargets || employee.performanceTargets || {};
+    const target = getAdjustedQualityEvaluationTarget(baseTarget, targets.absenceDays);
     return {
       monthlyTarget: totals.monthlyTarget + Math.max(0, target),
       completedCount: totals.completedCount + Math.max(0, evaluationsByEmployee.get(String(employee._id)) || 0),
@@ -62,4 +72,4 @@ function getQualityEvaluationMonthlyTotals(employees, teams, evaluations) {
   }, { monthlyTarget: 0, completedCount: 0 });
 }
 
-module.exports = { getQualityEvaluationQuotaSchedule, getQualityEvaluationMonthlyTotals, summarizeQualityEvaluationQuota };
+module.exports = { getQualityEvaluationQuotaSchedule, getQualityEvaluationMonthlyTotals, getAdjustedQualityEvaluationTarget, summarizeQualityEvaluationQuota };

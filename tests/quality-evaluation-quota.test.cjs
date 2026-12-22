@@ -3,9 +3,20 @@ const assert = require("node:assert/strict");
 const {
   getQualityEvaluationQuotaSchedule,
   getQualityEvaluationMonthlyTotals,
+  getAdjustedQualityEvaluationTarget,
   isQualityEvaluationDayOff,
   summarizeQualityEvaluationQuota,
 } = require("../electron/quality-evaluation-quota.cjs");
+
+test("absence days reduce call evaluation targets by the 30-day proportion", () => {
+  assert.equal(getAdjustedQualityEvaluationTarget(8, 0), 8);
+  assert.equal(getAdjustedQualityEvaluationTarget(8, 3), 8);
+  assert.equal(getAdjustedQualityEvaluationTarget(8, 4), 7);
+  assert.equal(getAdjustedQualityEvaluationTarget(8, 5), 7);
+  assert.equal(getAdjustedQualityEvaluationTarget(8, 7), 7);
+  assert.equal(getAdjustedQualityEvaluationTarget(8, 8), 6);
+  assert.equal(getAdjustedQualityEvaluationTarget(8, 30), 0);
+});
 
 test("monthly work quotas use a cumulative share of the dynamic target", () => {
   const schedule = getQualityEvaluationQuotaSchedule(new Date(2026, 3, 15, 12), [0], 200);
@@ -66,6 +77,27 @@ test("the distributed daily shares add up exactly to the monthly target", () => 
 
   assert.equal(schedule.dueThroughToday, 200);
   assert.equal(schedule.todayTarget, 7);
+});
+
+test("monthly absence settings adjust only the employee's call evaluation target", () => {
+  const totals = getQualityEvaluationMonthlyTotals(
+    [
+      { _id: "employee-1", teamId: "team-1", employeeType: "Agent", performanceTargetsByMonth: { "2026-12": { absenceDays: 4 } } },
+      { _id: "employee-2", teamId: "team-1", employeeType: "Agent", performanceTargetsByMonth: { "2026-12": { absenceDays: 8 } } },
+      { _id: "employee-3", teamId: "team-1", employeeType: "Agent", performanceTargets: { absenceDays: 0 } },
+    ],
+    [{
+      _id: "team-1",
+      kpis: { agent: { evaluatedCalls: { enabled: true, target: 8 } } },
+    }],
+    [
+      { employeeId: "employee-1", evaluatedCalls: 3 },
+      { employeeId: "employee-2", evaluatedCalls: 2 },
+    ],
+    "2026-12",
+  );
+
+  assert.deepEqual(totals, { monthlyTarget: 21, completedCount: 5 });
 });
 
 test("monthly target and completed total follow assigned team employees", () => {

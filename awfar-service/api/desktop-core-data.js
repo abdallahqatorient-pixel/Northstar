@@ -17,6 +17,7 @@ const {
   getChatEvaluationMonthlyTotals,
 } = require("../lib/chat-evaluation-quota.cjs");
 const { normalizeQualityDailyReportRecipients } = require("../lib/quality-daily-report.cjs");
+const handleDesktopTraining = require("../lib/desktop-api-handlers/desktop-training.cjs");
 
 const DATABASE_BROWSE_COLLECTIONS = Object.freeze([
   "users",
@@ -408,6 +409,14 @@ async function listQualityEvaluations(database, user, monthInput) {
       const level = String(employee.employeeType || "Agent").toLowerCase() === "senior" ? "senior" : "agent";
       const monthly = evaluationsByEmployee.get(String(employee._id));
       const sales = employeeSalesSettings(employee, employee.team, month);
+      const levelBaseTarget = employee.team.kpis?.[level]?.evaluatedCalls?.enabled !== false
+        ? employee.team.kpis?.[level]?.evaluatedCalls?.target ?? null
+        : null;
+      const employeeTargets = employee.performanceTargetsByMonth?.[month] || employee.performanceTargets || {};
+      const absenceDays = Math.max(0, Math.min(31, Math.floor(Number(employeeTargets.absenceDays) || 0)));
+      const kpiTarget = levelBaseTarget == null
+        ? null
+        : Math.max(0, Number(levelBaseTarget) - Math.floor((Number(levelBaseTarget) * absenceDays) / 30));
       return {
         id: String(employee._id),
         fullName: employee.fullName,
@@ -420,9 +429,7 @@ async function listQualityEvaluations(database, user, monthInput) {
         teamId: String(employee.team._id),
         teamName: employee.team.teamName,
         minimumEvaluatableTalkTimeSeconds: Number(employee.team.minimumEvaluatableTalkTimeSeconds) || 0,
-        kpiTarget: employee.team.kpis?.[level]?.evaluatedCalls?.enabled !== false
-          ? employee.team.kpis?.[level]?.evaluatedCalls?.target ?? null
-          : null,
+        kpiTarget,
         kpiWeight: employee.team.kpis?.[level]?.evaluatedCalls?.enabled !== false
           ? employee.team.kpis?.[level]?.evaluatedCalls?.weight ?? null
           : null,
@@ -438,7 +445,7 @@ async function listQualityEvaluations(database, user, monthInput) {
   };
 }
 
-async function getEvaluatableEmployee(database, user, employeeId) {
+async function getEvaluatableEmployee(database, user, employeeId, month = "") {
   const employeeIdText = String(employeeId || "");
   if (!ObjectId.isValid(employeeIdText)) return { error: "This employee is no longer available." };
   const id = new ObjectId(employeeIdText);
@@ -454,7 +461,11 @@ async function getEvaluatableEmployee(database, user, employeeId) {
   if (!team) return { error: "This employee's assigned team could not be found." };
   const level = String(employee.employeeType || "Agent").toLowerCase() === "senior" ? "senior" : "agent";
   const metric = team.kpis?.[level]?.evaluatedCalls;
-  const targetCount = metric?.enabled !== false ? Math.ceil(Number(metric?.target) || 0) : 0;
+  const baseTarget = metric?.enabled !== false ? Math.ceil(Number(metric?.target) || 0) : 0;
+  const monthlyTargets = month ? employee.performanceTargetsByMonth?.[month] : null;
+  const targets = monthlyTargets || employee.performanceTargets || {};
+  const absenceDays = Math.max(0, Math.min(31, Math.floor(Number(targets.absenceDays) || 0)));
+  const targetCount = Math.max(0, baseTarget - Math.floor((baseTarget * absenceDays) / 30));
   if (targetCount <= 0) return { error: "Set an Evaluated Calls target for this employee's level in the assigned team first." };
   if (targetCount > 500) return { error: "The monthly call target cannot exceed 500 evaluations per employee." };
   return { employee, team, targetCount };
@@ -469,7 +480,7 @@ async function listQualityCallEvaluations(database, access, input = {}) {
   }
   const month = validMonth(input.month);
   if (!month) return { ok: false, message: "Choose a valid evaluation month." };
-  const result = await getEvaluatableEmployee(database, user, input.employeeId);
+  const result = await getEvaluatableEmployee(database, user, input.employeeId, month);
   if (result.error) return { ok: false, message: result.error };
   const { employee, team, targetCount } = result;
   const [form, evaluations] = await Promise.all([
@@ -589,7 +600,7 @@ async function getQualityQuotaTotals(database, user, month) {
   const [employees, trainees] = await Promise.all([
     database.collection("employees").find(
       { employmentStatus: "Active", teamId: { $in: teamIdValues } },
-      { projection: { _id: 1, teamId: 1, employeeType: 1 } },
+      { projection: { _id: 1, teamId: 1, employeeType: 1, performanceTargets: 1, performanceTargetsByMonth: 1 } },
     ).toArray(),
     database.collection("trainees").find({}, { projection: { employeeId: 1 } }).toArray(),
   ]);
@@ -611,8 +622,12 @@ async function getQualityQuotaTotals(database, user, month) {
     const team = teamsById.get(String(employee.teamId));
     const level = String(employee.employeeType || "Agent").toLowerCase() === "senior" ? "senior" : "agent";
     const metric = team?.kpis?.[level]?.evaluatedCalls;
+    const baseTarget = Number(metric?.enabled !== false ? metric?.target : 0) || 0;
+    const monthlyTargets = employee.performanceTargetsByMonth?.[month] || employee.performanceTargets || {};
+    const absenceDays = Math.max(0, Math.min(31, Math.floor(Number(monthlyTargets.absenceDays) || 0)));
+    const target = Math.max(0, baseTarget - Math.floor((baseTarget * absenceDays) / 30));
     return {
-      monthlyTarget: totals.monthlyTarget + Math.max(0, Number(metric?.enabled !== false ? metric?.target : 0) || 0),
+      monthlyTarget: totals.monthlyTarget + target,
       completedCount: totals.completedCount + Math.max(0, counts.get(String(employee._id)) || 0),
     };
   }, { monthlyTarget: 0, completedCount: 0 });
@@ -900,7 +915,7 @@ async function saveQualityCallEvaluation(database, access, input = {}) {
   const month = validMonth(input.month);
   const callIndex = Number(input.callIndex);
   if (!month) return { ok: false, message: "Choose a valid evaluation month." };
-  const result = await getEvaluatableEmployee(database, access.user, input.employeeId);
+  const result = await getEvaluatableEmployee(database, access.user, input.employeeId, month);
   if (result.error) return { ok: false, message: result.error };
   const { employee, team, targetCount } = result;
   const talkingDurationSeconds = input.talkingDurationSeconds == null ? null : Number(input.talkingDurationSeconds);
@@ -1079,7 +1094,7 @@ async function resendQualityEvaluationEmail(database, access, input = {}) {
   if (!month || !Number.isInteger(callIndex) || callIndex < 1) {
     return { ok: false, message: "Choose a valid evaluated call." };
   }
-  const result = await getEvaluatableEmployee(database, access.user, input.employeeId);
+  const result = await getEvaluatableEmployee(database, access.user, input.employeeId, month);
   if (result.error) return { ok: false, message: result.error };
   const { employee, team } = result;
   const evaluation = await database.collection("qualityCallEvaluations").findOne({
@@ -2720,6 +2735,10 @@ async function saveTeam(database, access, input = {}) {
 function normalizeEmployeeTargets(input = {}) {
   const salesMode = input.salesMode === "custom" ? "custom" : "team";
   const talkingTimeMode = input.talkingTimeMode === "custom" ? "custom" : "team";
+  const absenceDays = Number(input.absenceDays ?? 0);
+  if (!Number.isInteger(absenceDays) || absenceDays < 0 || absenceDays > 31) {
+    return { error: "Absent days must be a whole number between 0 and 31." };
+  }
   const readValue = (value, label, required = false) => {
     if (value === "" || value == null) return required ? NaN : null;
     const number = Number(value);
@@ -2753,7 +2772,7 @@ function normalizeEmployeeTargets(input = {}) {
   if (talkingTimeMode === "custom" && talkingTimeHours === 0) {
     return { error: "The custom talking-time target must be greater than zero." };
   }
-  return { salesMode, sales, talkingTimeMode, talkingTimeHours };
+  return { salesMode, sales, talkingTimeMode, talkingTimeHours, absenceDays };
 }
 
 function normalizeEmployee(input = {}) {
@@ -4852,6 +4871,7 @@ function requiredPageForAction(action) {
   if (action === "settings:accounts-list") return "Settings";
   if (action.startsWith("settings:targets-")) return "Settings";
   if (action.startsWith("settings:transfer-") || action.startsWith("settings:transfers-")) return "Settings";
+  if (action.startsWith("training:")) return "Training";
   return "Dashboard";
 }
 
@@ -4862,11 +4882,31 @@ module.exports = async function desktopCoreData(request, response) {
     const action = String(request.body?.action || "");
     const access = await authorizeSession(request, database, requiredPageForAction(action));
     if (!access.ok) return sendJson(response, access.status, { ok: false, message: access.message });
+    if (action.startsWith("training:")) {
+      const trainingResult = await handleDesktopTraining.helpers.handleTrainingAction(
+        database,
+        access,
+        action,
+        request.body || {},
+      );
+      if (trainingResult === null) {
+        return sendJson(response, 400, { ok: false, message: "Unsupported Training operation." });
+      }
+      return sendJson(response, 200, trainingResult);
+    }
     const result = await handleAction(database, access, action, request.body || {});
     if (result === null) return sendJson(response, 400, { ok: false, message: "Unsupported workspace data operation." });
     return sendJson(response, 200, result);
   } catch (error) {
-    console.error("Central workspace data request failed:", error?.name || "WorkspaceDataError", error?.code || "");
+    if (error?.name === "TrainingValidationError") {
+      return sendJson(response, 200, { ok: false, message: error.message });
+    }
+    console.error(
+      "Central workspace data request failed:",
+      error?.name || "WorkspaceDataError",
+      error?.code || "",
+      error?.stack || error?.message || "",
+    );
     return sendJson(response, 503, { ok: false, message: "Workspace data could not be loaded from the central service." });
   }
 };

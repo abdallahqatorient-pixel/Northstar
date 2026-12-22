@@ -64,6 +64,7 @@ function prepareTeamTargets(team) {
 function prepareEmployeeTargets(targets = {}) {
   const sales = targets.sales || {};
   return {
+    absenceDays: targets.absenceDays ?? 0,
     salesMode: targets.salesMode === "custom" ? "custom" : "team",
     sales: {
       ...blankSalesProfile(),
@@ -77,10 +78,17 @@ function prepareEmployeeTargets(targets = {}) {
   };
 }
 
-function TargetNumberField({ label, value, onChange, min = "0", step = "any" }) {
+function calculateAdjustedEvaluationTarget(baseTarget, absenceDays) {
+  const base = Math.max(0, Math.ceil(Number(baseTarget) || 0));
+  const days = Math.max(0, Math.min(31, Math.floor(Number(absenceDays) || 0)));
+  const reduction = Math.floor((base * days) / 30);
+  return Math.max(0, base - reduction);
+}
+
+function TargetNumberField({ label, value, onChange, min = "0", max, step = "any" }) {
   return <label className="target-settings-field">
     <span>{label}</span>
-    <input type="number" min={min} step={step} value={value ?? ""} onChange={(event) => onChange(event.target.value)} />
+    <input type="number" min={min} max={max} step={step} value={value ?? ""} onChange={(event) => onChange(event.target.value)} />
   </label>;
 }
 
@@ -323,6 +331,26 @@ export default function TargetSettingsSection({ canManageTargets = false, canMan
             {employeeDraft.talkingTimeMode === "team"
               ? <p className="target-settings-inherited">Talking-time target is inherited from the assigned team's {selectedEmployee.employeeType.toLowerCase()} KPI settings.</p>
               : <TargetNumberField label="Monthly target (hours)" value={employeeDraft.talkingTimeHours} min="0.01" onChange={(value) => setEmployeeDraft((current) => ({ ...current, talkingTimeHours: value }))} />}
+          </section>
+          <section className="target-settings-sales">
+            <header><div><h4>Call-evaluation absence adjustment</h4><p>Set the number of absent or unpaid working days for this employee and month.</p></div></header>
+            <TargetNumberField
+              label="Absent days in the month"
+              value={employeeDraft.absenceDays}
+              min="0"
+              max="31"
+              step="1"
+              onChange={(value) => setEmployeeDraft((current) => ({ ...current, absenceDays: value === "" ? 0 : value }))}
+            />
+            <p className="target-settings-inherited">
+              {(() => {
+                const level = String(selectedEmployee.employeeType || "Agent").toLowerCase() === "senior" ? "senior" : "agent";
+                const baseTarget = Number(selectedEmployee.teamId && teams.find((team) => team.id === selectedEmployee.teamId)?.kpis?.[level]?.evaluatedCalls?.target) || 0;
+                const adjusted = calculateAdjustedEvaluationTarget(baseTarget, employeeDraft.absenceDays);
+                const reduction = Math.max(0, baseTarget - adjusted);
+                return `Team target: ${baseTarget} calls · Adjusted target: ${adjusted} calls · Reduction: ${reduction}`;
+              })()}
+            </p>
           </section>
           <footer className="target-settings-footer"><button className="settings-primary-button" type="submit" disabled={saving}>{saving ? "Saving..." : <><Save size={15} />Save employee targets</>}</button></footer>
         </form>}
