@@ -291,16 +291,83 @@ function renderQualityDailyReport(report) {
   const totalComplete = report.employees.reduce((total, employee) =>
     total + employee.tasks.filter((task) => task.status === "Complete").length, 0);
   const employees = report.employees.map((employee) => {
-    const rows = employee.tasks.map((task) =>
-      `<tr><td>${escapeHtml(task.label)}</td><td>${escapeHtml(task.progress)}${task.detail ? `<br><small>${escapeHtml(task.detail)}</small>` : ""}</td><td>${escapeHtml(task.status)}</td></tr>`).join("");
+    const rows = employee.tasks.map((task) => {
+      const status = task.status === "Complete"
+        ? "#166534"
+        : task.status === "In progress"
+          ? "#9a6700"
+          : task.status === "Day off"
+            ? "#64748b"
+            : "#475569";
+      const background = task.status === "Complete"
+        ? "#dcfce7"
+        : task.status === "In progress"
+          ? "#fff3c4"
+          : task.status === "Day off"
+            ? "#e2e8f0"
+            : "#f1f5f9";
+      return `<tr>
+        <td style="padding:12px 10px;border-bottom:1px solid #e8efea;color:#24392d;font-size:13px;">${escapeHtml(task.label)}</td>
+        <td style="padding:12px 10px;border-bottom:1px solid #e8efea;color:#52665b;font-size:13px;">${escapeHtml(task.progress)}${task.detail ? `<br><span style="color:#7b8981;font-size:11px;">${escapeHtml(task.detail)}</span>` : ""}</td>
+        <td style="padding:12px 10px;border-bottom:1px solid #e8efea;text-align:right;"><span style="display:inline-block;padding:5px 9px;border-radius:999px;background:${background};color:${status};font-size:11px;font-weight:700;white-space:nowrap;">${escapeHtml(task.status)}</span></td>
+      </tr>`;
+    }).join("");
     const details = taskDetails(employee);
-    return `<section><h2>${escapeHtml(employee.name)}</h2><p>${escapeHtml(employee.teamNames.join(", ") || "No assigned teams")}</p><table><thead><tr><th>Task</th><th>Progress</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>${details ? `<h3>Activity details</h3>${details}` : "<p>No task activity details were recorded.</p>"}</section>`;
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 16px;border:1px solid #dde8e1;border-radius:12px;background:#ffffff;border-collapse:separate;">
+      <tr><td style="padding:16px 16px 12px;border-bottom:1px solid #edf3ef;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td style="font-size:16px;font-weight:800;color:#173e2d;">${escapeHtml(employee.name)}</td>
+          <td style="text-align:right;color:#718078;font-size:12px;">${escapeHtml(employee.teamNames.join(", ") || "No assigned teams")}</td>
+        </tr></table>
+      </td></tr>
+      <tr><td style="padding:8px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+          <thead><tr>
+            <th align="left" style="padding:8px 10px;border-bottom:2px solid #dce8df;color:#718078;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">Task</th>
+            <th align="left" style="padding:8px 10px;border-bottom:2px solid #dce8df;color:#718078;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">Progress</th>
+            <th align="right" style="padding:8px 10px;border-bottom:2px solid #dce8df;color:#718078;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">Status</th>
+          </tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </td></tr>
+      ${details ? `<tr><td style="padding:14px 16px 16px;border-top:1px solid #edf3ef;color:#3e5146;font-size:13px;"><p style="margin:0 0 10px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#347052;">Activity details</p>${details}</td></tr>` : '<tr><td style="padding:14px 16px;color:#7b8981;font-size:12px;">No task activity details were recorded.</td></tr>'}
+    </table>`;
   }).join("");
-  const html = `<!doctype html><html><body style="font-family:Segoe UI,Arial,sans-serif;color:#24392d">
-    <h1>Daily Quality Tasks Report</h1><p>Report date: <strong>${escapeHtml(report.date)}</strong> (${REPORT_TIME_ZONE})</p>
-    <p>${report.employees.length} Quality accounts · ${totalComplete} completed tasks · ${totalRequired} scheduled required tasks</p>
-    ${employees}<section><h2>Coaching recorded</h2>${coachingDetails(report.coaching)}</section>
-  </body></html>`;
+  const coaching = coachingDetails(report.coaching);
+  const html = `<!doctype html>
+    <html lang="en">
+      <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Daily Quality Tasks Report</title></head>
+      <body style="margin:0;padding:24px 10px;background:#eef4f0;font-family:'Segoe UI',Arial,sans-serif;color:#24392d;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#eef4f0;">
+          <tr><td align="center">
+            <table role="presentation" width="760" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:760px;margin:0 auto;background:#ffffff;border:1px solid #dbe7df;border-radius:16px;overflow:hidden;">
+              <tr><td style="padding:28px 32px;background:#347052;color:#ffffff;">
+                <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;opacity:.88;">Northstar Quality Operations</p>
+                <h1 style="margin:0;font-size:24px;line-height:1.25;color:#ffffff;">Daily Quality Tasks Report</h1>
+                <p style="margin:8px 0 0;font-size:13px;color:#dfeee6;">Report date: <strong style="color:#ffffff;">${escapeHtml(report.date)}</strong> · ${REPORT_TIME_ZONE}</p>
+              </td></tr>
+              <tr><td style="padding:20px 24px 8px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:18px;">
+                  <tr>
+                    <td width="33%" style="padding:0 6px 8px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f8f5;border:1px solid #dde8e1;border-radius:10px;"><tr><td style="padding:14px;"><p style="margin:0;color:#718078;font-size:11px;text-transform:uppercase;">Quality accounts</p><p style="margin:5px 0 0;color:#173e2d;font-size:22px;font-weight:800;">${report.employees.length}</p></td></tr></table></td>
+                    <td width="33%" style="padding:0 3px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#edf8f1;border:1px solid #cfe2d5;border-radius:10px;"><tr><td style="padding:14px;"><p style="margin:0;color:#718078;font-size:11px;text-transform:uppercase;">Completed tasks</p><p style="margin:5px 0 0;color:#166534;font-size:22px;font-weight:800;">${totalComplete}</p></td></tr></table></td>
+                    <td width="33%" style="padding:0 0 8px 6px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff8e8;border:1px solid #eadbb4;border-radius:10px;"><tr><td style="padding:14px;"><p style="margin:0;color:#718078;font-size:11px;text-transform:uppercase;">Scheduled tasks</p><p style="margin:5px 0 0;color:#9a6700;font-size:22px;font-weight:800;">${totalRequired}</p></td></tr></table></td>
+                  </tr>
+                </table>
+                ${employees}
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:4px 0 0;border:1px solid #dde8e1;border-radius:12px;background:#ffffff;">
+                  <tr><td style="padding:16px;color:#24392d;font-size:13px;">
+                    <h2 style="margin:0 0 10px;font-size:16px;color:#173e2d;">Coaching recorded</h2>
+                    ${coaching}
+                  </td></tr>
+                </table>
+              </td></tr>
+              <tr><td style="padding:14px 24px;background:#f7faf8;border-top:1px solid #e4ede7;text-align:center;color:#829087;font-size:11px;">Automatically generated by Northstar Quality Operations</td></tr>
+            </table>
+          </td></tr>
+        </table>
+      </body>
+    </html>`;
   const text = [
     "Daily Quality Tasks Report",
     `Report date: ${report.date} (${REPORT_TIME_ZONE})`,

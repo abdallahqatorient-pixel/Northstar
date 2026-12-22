@@ -1,4 +1,3 @@
-# Release v6.4.13
+# Release v6.5.0
 
-- Fixed Training evaluations to load and resolve the active form assigned to the trainee's team.
-- Added support for trainee, employee, and team references stored as either ObjectIds or strings.
+6.5.0

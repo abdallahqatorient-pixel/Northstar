@@ -219,7 +219,7 @@ async function getDailyQuota(database, actor, permissions, date) {
   const [employees, trainees] = await Promise.all([
     database.collection("employees").find(
       { employmentStatus: "Active", teamId: { $in: teamIds } },
-      { projection: { _id: 1, teamId: 1, employeeType: 1 } },
+      { projection: { _id: 1, teamId: 1, employeeType: 1, performanceTargets: 1, performanceTargetsByMonth: 1 } },
     ).toArray(),
     database.collection("trainees").find({}, { projection: { employeeId: 1 } }).toArray(),
   ]);
@@ -232,7 +232,7 @@ async function getDailyQuota(database, actor, permissions, date) {
       { projection: { employeeId: 1, evaluatedCalls: 1 } },
     ).toArray()
     : [];
-  const totals = getQualityEvaluationMonthlyTotals(eligible, teams, evaluations);
+  const totals = getQualityEvaluationMonthlyTotals(eligible, teams, evaluations, month);
   const schedule = getQualityEvaluationQuotaSchedule(new Date(`${date}T12:00:00.000Z`), permissions.qualityWeeklyDaysOff, totals.monthlyTarget);
   const dayOff = isDayOff(date, permissions);
   return {

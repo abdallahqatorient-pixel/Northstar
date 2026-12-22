@@ -169,6 +169,10 @@ test("daily report rendering includes task exclusions, progress, coaching, and e
   assert.match(report.html, /12 \/ 25/);
   assert.match(report.html, /&lt;Quality One&gt;/);
   assert.match(report.html, /&lt;topic&gt;/);
+  assert.match(report.html, /Northstar Quality Operations/);
+  assert.match(report.html, /Daily Quality Tasks Report/);
+  assert.match(report.html, /Completed tasks/);
+  assert.match(report.html, /Coaching recorded/);
   assert.match(report.html, /Duration \(minutes\): 45/);
   assert.match(report.html, /Daily &lt;summary&gt; &amp; observations/);
   assert.match(report.html, /Evaluated:/);

@@ -44,7 +44,7 @@ const CENTRAL_DAILY_TASKS_API_URL = "https://northstar-awfar-service.vercel.app/
 const CENTRAL_DASHBOARD_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-dashboard";
 const CENTRAL_CORE_DATA_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-core-data";
 const CENTRAL_ALERTS_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-alerts";
-const CENTRAL_TRAINING_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-training";
+const CENTRAL_TRAINING_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-core-data";
 const CENTRAL_MONITORING_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-monitoring";
 const CENTRAL_QUALITY_TRACKING_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-quality-tracking";
 const CENTRAL_ACCOUNT_SETTINGS_API_URL = "https://northstar-awfar-service.vercel.app/api/desktop-account-settings";
@@ -1270,6 +1270,10 @@ function parseDateOnly(value, label) {
 function normalizeEmployeeTargets(input = {}) {
   const salesMode = input.salesMode === "custom" ? "custom" : "team";
   const talkingTimeMode = input.talkingTimeMode === "custom" ? "custom" : "team";
+  const absenceDaysNumber = Number(input.absenceDays ?? 0);
+  if (!Number.isInteger(absenceDaysNumber) || absenceDaysNumber < 0 || absenceDaysNumber > 31) {
+    throw new EmployeeValidationError("Absent days must be a whole number between 0 and 31.");
+  }
   const readValue = (value, label, required = false) => {
     if (value === "" || value == null) {
       if (required) throw new EmployeeValidationError(`Enter ${label}.`);
@@ -1306,7 +1310,7 @@ function normalizeEmployeeTargets(input = {}) {
   if (talkingTimeMode === "custom" && talkingTimeHours === 0) {
     throw new EmployeeValidationError("The custom talking-time target must be greater than zero.");
   }
-  return { salesMode, sales, talkingTimeMode, talkingTimeHours };
+  return { salesMode, sales, talkingTimeMode, talkingTimeHours, absenceDays: absenceDaysNumber };
 }
 
 function normalizeEmployeeInput(input = {}) {
@@ -3773,7 +3777,7 @@ async function getQualityEvaluationMonthlyTotalsForActor(database, actor, month)
   const [employees, trainees] = await Promise.all([
     database.collection("employees").find(
       { employmentStatus: "Active", teamId: { $in: teamIds } },
-      { projection: { _id: 1, teamId: 1, employeeType: 1 } },
+      { projection: { _id: 1, teamId: 1, employeeType: 1, performanceTargets: 1, performanceTargetsByMonth: 1 } },
     ).toArray(),
     database.collection("trainees").find({}, { projection: { employeeId: 1 } }).toArray(),
   ]);
@@ -3786,7 +3790,7 @@ async function getQualityEvaluationMonthlyTotalsForActor(database, actor, month)
       { projection: { employeeId: 1, evaluatedCalls: 1 } },
     ).toArray()
     : [];
-  return getQualityEvaluationMonthlyTotals(eligibleEmployees, teams, evaluations);
+  return getQualityEvaluationMonthlyTotals(eligibleEmployees, teams, evaluations, month);
 }
 
 async function getQualityEvaluationQuotaProgress(database, actor, permissions, now = new Date()) {
@@ -11434,7 +11438,15 @@ function normalizeFormAnswers(form, input = {}) {
   return answers;
 }
 
-async function getEvaluationEmployee(database, employeeId) {
+function getAdjustedEmployeeEvaluationTarget(employee, team, level, month) {
+  const metric = team.kpis?.[level]?.evaluatedCalls;
+  const baseTarget = metric?.enabled !== false ? Math.ceil(Number(metric?.target) || 0) : 0;
+  const monthlyTargets = employee.performanceTargetsByMonth?.[month] || employee.performanceTargets || {};
+  const absenceDays = Math.max(0, Math.min(31, Math.floor(Number(monthlyTargets.absenceDays) || 0)));
+  return Math.max(0, baseTarget - Math.floor((baseTarget * absenceDays) / 30));
+}
+
+async function getEvaluationEmployee(database, employeeId, month = "") {
   if (!ObjectId.isValid(String(employeeId || ""))) throw new QualityFormValidationError("This employee is no longer available.");
   const employeeObjectId = new ObjectId(String(employeeId));
   const activeTrainee = await database.collection("trainees").findOne({
@@ -11451,7 +11463,9 @@ async function getEvaluationEmployee(database, employeeId) {
   if (!team) throw new QualityFormValidationError("This employee's assigned team could not be found.");
   const level = String(employee.employeeType || "Agent").toLowerCase() === "senior" ? "senior" : "agent";
   const targetMetric = team.kpis?.[level]?.evaluatedCalls;
-  const targetCount = targetMetric?.enabled !== false ? Math.ceil(Number(targetMetric?.target) || 0) : 0;
+  const targetCount = month
+    ? getAdjustedEmployeeEvaluationTarget(employee, team, level, month)
+    : (targetMetric?.enabled !== false ? Math.ceil(Number(targetMetric?.target) || 0) : 0);
   if (targetCount <= 0) throw new QualityFormValidationError("Set an Evaluated Calls target for this employee's level in the assigned team first.");
   if (targetCount > 500) throw new QualityFormValidationError("The monthly call target cannot exceed 500 evaluations per employee.");
   return { employee, team, targetCount };
@@ -11693,6 +11707,12 @@ ipcMain.handle("quality-evaluation:list", async (event, monthValue) => {
         .map((employee) => {
         const level = String(employee.employeeType || "Agent").toLowerCase() === "senior" ? "senior" : "agent";
         const monthly = evaluationsByEmployee.get(employee._id.toString());
+        const baseTarget = employee.team.kpis?.[level]?.evaluatedCalls?.enabled !== false
+          ? employee.team.kpis?.[level]?.evaluatedCalls?.target ?? null
+          : null;
+        const employeeTargets = employee.performanceTargetsByMonth?.[month] || employee.performanceTargets || {};
+        const absenceDays = Math.max(0, Math.min(31, Math.floor(Number(employeeTargets.absenceDays) || 0)));
+        const kpiTarget = baseTarget == null ? null : Math.max(0, Number(baseTarget) - Math.floor((Number(baseTarget) * absenceDays) / 30));
         return {
           id: employee._id.toString(),
           fullName: employee.fullName,
@@ -11705,9 +11725,7 @@ ipcMain.handle("quality-evaluation:list", async (event, monthValue) => {
           teamId: employee.team._id.toString(),
           teamName: employee.team.teamName,
           minimumEvaluatableTalkTimeSeconds: Number(employee.team.minimumEvaluatableTalkTimeSeconds) || 0,
-          kpiTarget: employee.team.kpis?.[level]?.evaluatedCalls?.enabled !== false
-            ? employee.team.kpis?.[level]?.evaluatedCalls?.target ?? null
-            : null,
+          kpiTarget,
           kpiWeight: employee.team.kpis?.[level]?.evaluatedCalls?.enabled !== false
             ? employee.team.kpis?.[level]?.evaluatedCalls?.weight ?? null
             : null,
@@ -12933,7 +12951,7 @@ ipcMain.handle("quality-call-evaluations:list", async (event, employeeId, monthV
     if (actor.role !== "Admin" && !permissions.canEvaluate && !permissions.canViewQualityEvaluation) {
       return { ok: false, message: "Your account does not have permission to view call evaluations." };
     }
-    const { employee, team, targetCount } = await getEvaluationEmployee(database, employeeId);
+    const { employee, team, targetCount } = await getEvaluationEmployee(database, employeeId, month);
     const formsCollection = database.collection("qualityForms");
     await formsCollection.createIndex({ teamIds: 1 }, {
       unique: true,
@@ -13011,7 +13029,7 @@ ipcMain.handle("quality-call-evaluations:save", async (event, input) => {
     const database = await getDatabase();
     const access = await requireAccountPermission(database, event, "canEvaluate");
     if (!access.ok) return access;
-    const { employee, team, targetCount } = await getEvaluationEmployee(database, input.employeeId);
+    const { employee, team, targetCount } = await getEvaluationEmployee(database, input.employeeId, month);
     const talkingDurationSeconds = input.talkingDurationSeconds == null ? null : Number(input.talkingDurationSeconds);
     if (talkingDurationSeconds !== null && (!Number.isFinite(talkingDurationSeconds) || talkingDurationSeconds < 0)) {
       throw new QualityFormValidationError("The call's talking time is invalid.");
@@ -13220,7 +13238,7 @@ ipcMain.handle("quality-call-evaluations:resend-email", async (event, input = {}
     const database = await getDatabase();
     const access = await requireAccountPermission(database, event, "canEvaluate");
     if (!access.ok) return access;
-    const { employee, team } = await getEvaluationEmployee(database, input.employeeId);
+    const { employee, team } = await getEvaluationEmployee(database, input.employeeId, month);
     if (!Number.isInteger(callIndex) || callIndex < 1) {
       throw new QualityFormValidationError("Choose a valid evaluated call.");
     }
