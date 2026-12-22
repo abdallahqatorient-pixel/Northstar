@@ -1030,7 +1030,7 @@ function normalizeAccountPermissions(value, role) {
     canEditCalls: typeof value?.canEditCalls === "boolean" ? value.canEditCalls : defaults.canEditCalls,
     canManageEmployees: typeof value?.canManageEmployees === "boolean" ? value.canManageEmployees : defaults.canManageEmployees,
     canManageTeams: typeof value?.canManageTeams === "boolean" ? value.canManageTeams : defaults.canManageTeams,
-    canManageTargets: typeof value?.canManageTargets === "boolean" ? value.canManageTargets : role === "Admin",
+    canManageTargets: typeof value?.canManageTargets === "boolean" ? value.canManageTargets : role === "Admin" || role === "Quality",
     canManageTeamKpiTargets: typeof value?.canManageTeamKpiTargets === "boolean"
       ? value.canManageTeamKpiTargets
       : typeof value?.canManageAgentTargets === "boolean"
@@ -8069,7 +8069,7 @@ async function getTargetSettingsAccess(database, event, scope) {
 
   const isAdmin = actor.role === "Admin";
   const permissions = normalizeAccountPermissions(actor.permissions, actor.role);
-  const canManageTargets = isAdmin || permissions.canManageTargets;
+  const canManageTargets = isAdmin || actor.role === "Quality" || permissions.canManageTargets;
   const canManageTeamKpiTargets = isAdmin || permissions.canManageTeamKpiTargets;
   if (!canManageTargets && !canManageTeamKpiTargets) {
     return { ok: false, message: "Your account does not have permission to access target settings." };

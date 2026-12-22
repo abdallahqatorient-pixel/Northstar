@@ -3957,7 +3957,7 @@ function normalizeTargetSalesProfile(profile = {}, label, enabled) {
 
 async function getTargetSettingsAccess(database, access) {
   const user = access.user;
-  const canManageTargets = user.role === "Admin" || access.permissions.canManageTargets === true;
+  const canManageTargets = user.role === "Admin" || user.role === "Quality" || access.permissions.canManageTargets === true;
   const canManageTeamKpiTargets = user.role === "Admin" || access.permissions.canManageTeamKpiTargets === true;
   if (!canManageTargets && !canManageTeamKpiTargets) {
     return { ok: false, message: "Your account does not have permission to access target settings." };

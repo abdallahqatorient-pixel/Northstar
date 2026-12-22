@@ -1,7 +1,5 @@
-# Release v6.5.1
+# Release v6.5.2
 
 ## Fixed
-- Added monthly absence adjustments to employee call evaluation targets.
-- Updated call evaluation cards to show the adjusted target for the selected month.
-- Updated call evaluation limits and daily Quality quotas to use the adjusted employee target.
-- Added validation for absence days between 0 and 31.
+- Fixed saving monthly absence days for Quality accounts.
+- Quality accounts can now open and edit employee target adjustments for their assigned teams.
