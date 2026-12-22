@@ -238,9 +238,18 @@ export default function TargetSettingsSection({ canManageTargets = false, canMan
       if (scope === "team") {
         setTeams((current) => current.map((team) => team.id === selectedId ? { ...team, ...result.team } : team));
       } else {
-        setEmployees((current) => current.map((employee) => employee.id === selectedId
-          ? { ...employee, performanceTargetsByMonth: result.performanceTargetsByMonth }
-          : employee));
+        setEmployees((current) => current.map((employee) => {
+          if (employee.id !== selectedId) return employee;
+          const savedMonthlyTargets = result.performanceTargetsByMonth?.[employeeTargetMonth] || employeeDraft;
+          return {
+            ...employee,
+            performanceTargetsByMonth: {
+              ...(employee.performanceTargetsByMonth || {}),
+              ...(result.performanceTargetsByMonth || {}),
+              [employeeTargetMonth]: savedMonthlyTargets,
+            },
+          };
+        }));
       }
       setNotice("Target settings saved.");
     } catch (saveError) {
@@ -340,7 +349,7 @@ export default function TargetSettingsSection({ canManageTargets = false, canMan
               min="0"
               max="31"
               step="1"
-              onChange={(value) => setEmployeeDraft((current) => ({ ...current, absenceDays: value === "" ? 0 : value }))}
+              onChange={(value) => setEmployeeDraft((current) => ({ ...current, absenceDays: value === "" ? 0 : Number(value) }))}
             />
             <p className="target-settings-inherited">
               {(() => {
